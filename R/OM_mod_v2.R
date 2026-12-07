@@ -12,12 +12,13 @@ get_dim_v2 = function(OMv){
   data.frame(nsim = nSim(OMv), nyears = nYear(OMv), proyears = length(Years(OMv))-nYear(OMv), maxage = unlist(nAge(OMv)), nfleet = nFleet(OMv))
 }
 
-doM_int_v2 = function(inc, OMv){
+doM_int_v2 = function(inc, OMv, multarray=NA){
   dm = get_dim_v2(OMv)
   yind=dm$nyears+(1:dm$proyears)
   Ma = Extend(OMv@OM@Stock[[1]]@NaturalMortality@MeanAtAge, Years = Years(OMv))
   if(dim(Ma)[1]==1)dm$nsim = 1
-  multarray = make_mult_array_v2(OMv,inc,dm,increasing=T)
+  if(is.na(multarray[1]))multarray = make_mult_array_v2(OMv,inc,dm,increasing=T)
+  multarray = multarray[1:dm$nsim,,drop=F]
   multarray2 = aperm(array(multarray,c(dm$nsim, dm$proyears, dm$maxage)),c(1,3,2))
   Ma[,,yind] =  Ma[,,yind,drop=F] * multarray2
   OMv@OM@Stock[[1]]@NaturalMortality@MeanAtAge = Ma
@@ -32,9 +33,9 @@ doM_v2 = function(X,incmat,val_list){
 }
 
 
-doR_int_v2 = function(inc, OMv){
+doR_int_v2 = function(inc, OMv, multarray = NA){
   dm = get_dim_v2(OMv)
-  multarray = make_mult_array_v2(OMv,inc,dm,increasing=F)
+  if(is.na(multarray[1])) multarray = make_mult_array_v2(OMv,inc,dm,increasing=F)
   RDproj = OMv@OM@Stock[[1]]@SRR@RecDevProj
   OMv@OM@Stock[[1]]@SRR@RecDevProj = OMv@OM@Stock[[1]]@SRR@RecDevProj * multarray
   OMv
@@ -47,7 +48,8 @@ doR_v2 = function(X,incmat,val_list){
   doR_int_v2(inc, OMv)
 }
 
-doK_int_v2= function(inc,OMv,plot=T){
+
+doK_int_v2= function(inc, OMv, multarray=NA, plot=T){
   dm = get_dim_v2(OMv)
 
   # ---- Calculate length parameters and impose changing K (currently 1 sim only) ------------
@@ -77,8 +79,8 @@ doK_int_v2= function(inc,OMv,plot=T){
 
   old = OMv@OM@Stock[[1]]@Weight@MeanAtAge
   if(dim(old)[1]==1)dm$nsim = 1
-
-  multarray = make_mult_array_v2(OMv,inc,dm,increasing=F)
+  if(is.na(multarray[1]))multarray = make_mult_array_v2(OMv,inc,dm,increasing=F)
+  multarray = multarray[1:dm$nsim,,drop=F]
 
   Karr = aperm(array(K*multarray,c(dm$nsim,dm$proyears,dm$maxage)),c(1,3,2))
   Linfarr = aperm(array(Linf,c(dm$nsim,dm$proyears,dm$maxage)),c(1,3,2))
@@ -88,7 +90,7 @@ doK_int_v2= function(inc,OMv,plot=T){
   pro_len_age = Linfarr*(1-exp(-Karr*(agearray-t0arr)))
   yind = dm$nyears+(1:dm$proyears)
 
-  Len = Extend(Stock@Length@MeanAtAge, Years = Years(OMv)) #Stock@Weight@MeanAtAge
+  Len = Extend(OMv@OM@Stock[[1]]@Length@MeanAtAge, Years = Years(OMv)) #Stock@Weight@MeanAtAge
   Len[,,yind] = pro_len_age
   OMv@OM@Stock[[1]]@Length@MeanAtAge = Len
 
@@ -150,21 +152,9 @@ doK_v2 = function(X, incmat,val_list){ # only deterministic currently
   doK_int_v2(inc, OMv)
 }
 
-doK_MOM = function(X, incmat, val_list){
-  inc = incmat[,X]
-  multiHist = val_list[[X]]
-  nstock = length(multiHist)
-  fleet = 1
-  for(ss in 1:nstock){
-    OMv =  multiHist[[ss]][[fleet]]
-    multiHist[[ss]][[fleet]] = doK_int(inc,OMv)
-  }
-  multiHist
-}
-
-doS_int_v2 = function(inc, OMv){
+doS_int_v2 = function(inc, OMv, multarray=NA){
   dm = get_dim_v2(OMv)
-  multarray = make_mult_array_v2(OMv,inc,dm,increasing=T)
+  if(is.na(multarray[1])) multarray = make_mult_array_v2(OMv,inc,dm,increasing=T)
   yind=dm$nyears+(1:dm$proyears)
   for(ff in 1:dm$nfleet){
     Ierr = OMv@OM@Obs[[1]][[ff]]@CPUE@Error
@@ -185,7 +175,7 @@ doS_v2 = function(X, incmat,val_list){ # only deterministic currently
 
 # Condition Factor
 
-doC_int_v2 = function(inc, OMv){
+doC_int_v2 = function(inc, OMv, multarray = NA){ # multarray is for tailored test
 
   Stock = OMv@OM@Stock[[1]]
 
@@ -193,7 +183,8 @@ doC_int_v2 = function(inc, OMv){
   dm = get_dim_v2(OMv)
   WA = Extend(Stock@Weight@MeanAtAge, Years = Years(OMv)) #Stock@Weight@MeanAtAge
   if(dim(WA)[1]==1)dm$nsim=1
-  multarray = make_mult_array_v2(OMv,inc,dm,increasing=F)
+  if(is.na(multarray[1])) multarray = make_mult_array_v2(OMv,inc,dm,increasing=F) # if not a tailored test
+  multarray = multarray[1:dm$nsim,,drop=F]
   multarray2 = aperm(array(multarray,c(dm$nsim, dm$proyears, dm$maxage)),c(1,3,2))
   yind = dm$nyears+1:dm$proyears
   WA[,,yind] =  WA[,,yind,drop=F] * multarray2
@@ -216,6 +207,7 @@ doC_int_v2 = function(inc, OMv){
 
   OMv
 }
+
 
 doC_v2 = function(X, incmat, val_list){ # only deterministic currently
   inc = incmat[,X]

@@ -4,19 +4,38 @@ SSBrel = function (MSEobj = NULL, horizon=20)  apply(MSEobj@SSB[,,horizon] / MSE
 YDrel = function (MSEobj = NULL, horizon=20)  apply(MSEobj@Catch[,,horizon] / MSEobj@CB_hist[,MSEobj@nyears],2,mean)
 
 SSBrel_multi = function (MSEobj = NULL, horizon=20){
-  Femind = match("Female",MSEobj@Snames)
-  nyears = dim(MSEobj@multiHist[[Femind]][[1]]@TSdata$SBiomass)[2]
-  SSBhist = apply(MSEobj@multiHist[[Femind]][[1]]@TSdata$SBiomass[,nyears,],1,sum)
-  SSB = MSEobj@SSB[,Femind,,horizon]
-  apply(SSB/SSBhist,2,mean)
+  if(class(MSEobj)=="MSE")Femind = match("Female",MSEobj@Snames)
+  if(class(MSEobj)=="mse")Femind = match("Female",StockNames(MSEobj))
+  if(is.na(Femind))Femind=1
+  if(class(MSEobj)=="MSE"){
+    nyears = dim(MSEobj@multiHist[[Femind]][[1]]@TSdata$SBiomass)[2]
+    SSBhist = apply(MSEobj@multiHist[[Femind]][[1]]@TSdata$SBiomass[,nyears,],1,sum)
+    SSB = MSEobj@SSB[,Femind,,horizon]
+    return(apply(SSB/SSBhist,2,mean))
+  }else if(class(MSEobj)=="mse"){
+    nyears = MSEobj@Hist@SBiomass[,Femind,nYear(MSEobj)]
+    SSBhist = MSEobj@Hist@SBiomass[,Femind,nYear(MSEobj)]
+    SSB = MSEobj@SBiomass[,Femind,horizon,]
+    SSBrel = SSB / array(SSBhist,dim(SSB))
+    return(apply(SSBrel,2,mean))
+  }
 }
 
 YDrel_multi = function (MSEobj = NULL, horizon=20){
-  Femind = match("Female",MSEobj@Snames)
-  nyears = dim(MSEobj@multiHist[[Femind]][[1]]@TSdata$SBiomass)[2]
-  YDhist = apply(MSEobj@multiHist[[Femind]][[1]]@TSdata$Removals[,nyears,],1,sum)
-  YD = apply(MSEobj@Catch[,,,,horizon,drop=F],c(1,4),sum) # sum over stocks (sexes)
-  apply(YD,2,mean)
+  if(class(MSEobj)=="MSE")Femind = match("Female",MSEobj@Snames)
+  if(class(MSEobj)=="mse")Femind = match("Female",StockNames(MSEobj))
+  if(is.na(Femind))Femind=1
+  if(class(MSEobj)=="MSE"){
+    nyears = dim(MSEobj@multiHist[[Femind]][[1]]@TSdata$SBiomass)[2]
+    YDhist = apply(MSEobj@multiHist[[Femind]][[1]]@TSdata$Removals[,nyears,],1,sum)
+    YD = apply(MSEobj@Catch[,,,,horizon,drop=F],c(1,4),sum) # sum over stocks (sexes)
+    return(apply(YD,2,mean))
+  }else{
+    YDhist = apply(MSEobj@Hist@Landings[,Femind,nYear(MSEobj),,drop=F],1,sum)
+    YD = apply(MSEobj@Landings[,Femind,horizon,,,drop=F],c(1,5),sum)
+    YDrel = YD / array(YDhist,dim(YD))
+    return(apply(YDrel,2,mean))
+  }
 }
 
 
@@ -48,12 +67,13 @@ CT_metrics = function(CT_data, horizon=20, lev_rnd=3, dat_rnd = 5){
       Bmetric[[tt]] = round(sapply(MSEtemp,function(X)SSBrel(X)),dat_rnd)
       Ymetric[[tt]] = round(sapply(MSEtemp,function(X)YDrel(X)),dat_rnd)
     }else{
-      MPnames = MSEtemp[[1]]@MPs[[1]]
+      MPnames = names(MSEtemp[[1]]@MPs)
       Bmetric[[tt]] = round(sapply(MSEtemp,function(X)SSBrel_multi(X)),dat_rnd)
       Ymetric[[tt]] = round(sapply(MSEtemp,function(X)YDrel_multi(X)),dat_rnd)
     }
     rownames(Bmetric[[tt]]) = rownames(Ymetric[[tt]]) = MPnames
     colnames(Bmetric[[tt]]) = colnames(Ymetric[[tt]]) = round(CT_data$levlist[tt,],lev_rnd)
+
   }
   names(Bmetric) = names(Ymetric) = test_names
   list(SSB_relative=Bmetric,Yd_relative=Ymetric)

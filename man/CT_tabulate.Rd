@@ -2,9 +2,9 @@
 % Please edit documentation in R/CT_results.R
 \name{CT_tabulate}
 \alias{CT_tabulate}
-\title{Climate Test Metrics HTML summary.}
+\title{Climate Test Metrics summary.}
 \usage{
-CT_tabulate(Blist, RT = 0.9, subset = c(1, 2, 3, 4, 5))
+CT_tabulate(Blist, RT = 0.9, subset = NA)
 }
 \arguments{
 \item{Blist}{A list of biomass results output produced by CT_metrics.}

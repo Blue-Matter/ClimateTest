@@ -1,30 +1,4 @@
 
-# Internal funciton for running the MPs on the various spooled up operating models
-CT_perf = function(Hist_list, MPs,test = "K", percs, horizon=20, parallel = T){
-
-  nOM = length(Hist_list)  # number of operating models
-  nval = length(percs)   # number of percentage changes to test
-  OMs = OM_mod(Hist_list, test, percs, horizon) # a nested list of OMs: OMs[[nOM]][[nval]]
-  MSEs = list()
-
-  # for each OM, run the nval scenarios
-  # eval = Project(OMs[[1]][[8]],MPs[1]); Splot(eval)
-  for(i in 1:nOM) MSEs[[i]] = sfLapply(OMs[[i]],function(X,MPs){Project(X,MPs,silent=T)},MPs=MPs)
-
-  # join (across nOM) the MSEs into one per nval scenario
-  if(nOM == 1) MSEjoin = MSEs[[1]]
-  if(nOM > 1){
-    MSEjoin = list()
-    for(i in 1:nval){
-      MSEobjs = list()
-      for(x in 1:nOM)   MSEobjs[[x]] = MSEs[[x]][[i]] #list across x OMs for the same val i
-      MSEjoin[[i]] = joinMSE(MSEobjs) # join over OMs for perf calc
-    }
-  }
-
-  MSEjoin # a list of MSEs nval long MSEjoin[[nval]]
-
-}
 
 
 #' Climate Test Step 3: Run the climate tests of tuned management procedures.
@@ -47,6 +21,48 @@ CT_perf = function(Hist_list, MPs,test = "K", percs, horizon=20, parallel = T){
 CT_3_test = function(Hist_list, MPs_tuned, nlev = 8, horizon = 30,
                  tests = c(M = 25, R = 50, K = 75, S = 200, C = 75)){
 
+  ClimateTest:::CT_parallel_setup(parallel=T, MPs=names(MPs_tuned), Hist_list)
+
+  if(class(tests)!='array'){
+    return(CT_Exploratory(Hist_list, MPs_tuned, nlev, horizon, tests))
+  }else{
+    return(CT_Tailored(Hist_list, MPs_tuned, horizon, tests))
+  }
+
+
+}
+
+#' @export
+CT_Tailored = function(Hist_list, MPs_tuned,  horizon, tests){
+
+  dm = dim(tests); nlev = dm[3]; nsim = dm[4]; ntests=1 # only one test, combined
+  nMP = length(MPs_tuned)
+  MPs = names(MPs_tuned)
+
+  for(mp in 1:nMP)assign(MPs[mp], MPs_tuned[[mp]])
+  sfExport(list = MPs)
+
+  Bmetric = Ymetric = list()
+  MSEs = list()
+  levlist = array(NA,c(ntests,nlev))
+
+  tt=1
+  test = dimnames(tests)[[1]]
+  percs = dimnames(tests)[[3]]
+  if(class(percs[1])!="numeic")percs = 1:length(percs)
+  levlist[tt, ] = percs
+  MSEs[[tt]] = CT_perf(Hist_list, MPs, tests, percs, horizon, parallel = T) # a list of MSE objects ninc long
+  cat(paste0(test, " Tailored climate test completed (",tt,"/",ntests,") \n"))
+
+  rownames(levlist) = names(tests)
+
+  names(MSEs) = names(tests)
+  list(MSEs=MSEs, levlist=levlist)
+}
+
+#' @export
+CT_Exploratory = function(Hist_list, MPs_tuned, nlev, horizon, tests){
+
   ntests = length(tests)
   nMP = length(MPs_tuned)
   MPs = names(MPs_tuned)
@@ -63,12 +79,10 @@ CT_3_test = function(Hist_list, MPs_tuned, nlev = 8, horizon = 30,
     percs = seq(0,tests[tt],length.out = nlev)
     levlist[tt, ] = percs
     MSEs[[tt]] = CT_perf(Hist_list, MPs, test, percs, horizon, parallel = T) # a list of MSE objects ninc long
-    cat(paste0(test, " marginal climate test completed (",tt,"/",ntests,") \n"))
+    cat(paste0(test, " Exploratory climate test completed (",tt,"/",ntests,") \n"))
   }
   rownames(levlist) = names(tests)
 
   names(MSEs) = names(tests)
   list(MSEs=MSEs, levlist=levlist)
-
 }
-

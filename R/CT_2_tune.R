@@ -11,36 +11,26 @@ eval_tune = function (MPobj, Hist_list, minfunc,parallel =T){
   minfunc(MSE_list)
 }
 
-
-#' Climate Test Step 1: Spool up historical period of operating models and prepare projections to have zero climate impacts.
-#'
-#' Prior to tuning MPs, it is necessary to take the set of operating models and remove any existing climate impacts.
-#'
-#' @param OM_list A list of objects of class OM (e.g., BET_1, BET_2, BSH_1, BSH_2)
-#' @return A list of the same length of historically reconstructed operating models of class Hist
-#' @examples
-#' OM_list = list(BET_1,BET_2)       # Create a list of operating models of class 'OM'
-#' Hist_list = CT_1_prep(OM_list)    # Step 1 prep operating models
-#' @author T. Carruthers
 #' @export
-CT_1_prep = function(OM_list){
-  Hist_list = snowfall::sfLapply(OM_list, Simulate)
-  if(any("multiHist" %in% class(Hist_list[[1]]))){
-    for(om in 1:length(Hist_list)){
-      for(ss in 1:length(Hist_list[[om]])){
-        for(ff in 1:length(Hist_list[[om]][[ss]])){
-           Hist_list[[om]][[ss]][[ff]]@Misc$MOM@cpars$control$TAC = "removals"
-        }
-      }
-    }
-  }
-  if(class(Hist_list[[1]])=="hist"){
-    return(lapply(Hist_list, do_all_v2)) # openMSE v2
-  }else{
-    return(lapply(Hist_list, do_all))    # openMSE v1
-  }
-}
+CT_parallel_setup = function(parallel, MPs, Hist_list, cpus=8){
 
+  if(parallel){
+
+    sfInit(parallel=T,cpus =cpus)
+
+    sfLibrary('ClimateTest',character.only = TRUE, verbose=FALSE)
+    CTmps = avail('MP','ClimateTest')
+    if(sum(MPs%in%CTmps)!=length(MPs)){ # there is at least 1 MP that isn't in the Climate Test package
+      sfExport(list = MPs[!(MPs%in%CTmps)]) # export anything non ClimateTest
+    }
+    CTmps = avail('mp','ClimateTest')
+    if(sum(MPs%in%CTmps)!=length(MPs)){ # there is at least 1 MP that isn't in the Climate Test package
+      sfExport(list = MPs[!(MPs%in%CTmps)]) # export anything non ClimateTest
+    }
+
+  }
+
+}
 
 #' Climate Test Step 2: Tune MPs to a stable biomass outcome.
 #'
@@ -62,17 +52,9 @@ CT_1_prep = function(OM_list){
 #' MPs_tuned = CT_2_tune(Hist_list, c("Ir","It"))   # Step 2 tune management procedures
 #' @author T. Carruthers
 #' @export
-CT_2_tune = function(Hist_list, MPs, type = "SSB", horizon = 20, MP_par_nams = NA, MP_par_intervals = NA ,near_enough = 1E-4, tol = 0.005, parallel = T){
+CT_2_tune = function(Hist_list, MPs, type = "SSB", horizon = 20, MP_par_nams = NA, MP_par_intervals = NA ,near_enough = 1E-4, tol = 0.005, parallel = TRUE){
 
-  if(parallel){
-    if(sfIsRunning()){
-      sfLibrary('ClimateTest',character.only = TRUE, verbose=FALSE)
-      CTmps = avail('MP','ClimateTest')
-      if(sum(MPs%in%CTmps)!=length(MPs)){ # there is at least 1 MP that isn't in the Climate Test package
-        sfExport(list = MPs[!(MPs%in%CTmps)]) # export anything non ClimateTest
-      }
-    }
-  }
+  CT_parallel_setup(parallel, MPs, Hist_list)
 
   # Tuning MPs
   nMP = length(MPs)
@@ -93,7 +75,7 @@ CT_2_tune = function(Hist_list, MPs, type = "SSB", horizon = 20, MP_par_nams = N
     print(MP_par_intervals)
   }
 
-  if(type == "SSB") minfunc = min_cur_SSB
+  if(type == "SSB") minfunc = ClimateTest:::min_cur_SSB
   formals(minfunc)$horizon = horizon
 
   tuned_MP_list = list()
@@ -103,7 +85,7 @@ CT_2_tune = function(Hist_list, MPs, type = "SSB", horizon = 20, MP_par_nams = N
     cat(paste0("--- Tuning MP ",mp,"/",nMP,": ",MPs[mp]," ---------------- \n"))
     #parallel = F
     #if(length(Hist_list)>1)parallel=T
-    tuned_MP_list[[mp]] = CT_tune_MP(Hist_list, MP = MPs[mp], MP_parname = MP_par_nams[mp], interval = MP_par_intervals[[mp]], minfunc, tol=tol, parallel=parallel)
+    tuned_MP_list[[mp]] = ClimateTest:::CT_tune_MP(Hist_list, MP = MPs[mp], MP_parname = MP_par_nams[mp], interval = MP_par_intervals[[mp]], minfunc, tol=tol, parallel=parallel)
   }
   names(tuned_MP_list) = MPnames
 
@@ -125,30 +107,37 @@ CT_2_tune = function(Hist_list, MPs, type = "SSB", horizon = 20, MP_par_nams = N
   tuned_MP_list
 }
 
+#' @export
 CT_tune_MP = function (Hist_list, MP, MP_parname, interval, minfunc, tol = 0.01,
                      parallel = F)
 {
+  MPtest = get(MP)
   opt = optimize(CT_tune_int, interval = interval, MP_parname = MP_parname,
                  MP = MP, Hist_list = Hist_list, minfunc = minfunc, tol = tol,
                  parallel = parallel)
   MPout = get(MP)
+  classy = class(MPout)
   formals(MPout)[MP_parname] = opt$minimum
-  class(MPout) = "MP"
+  class(MPout) = classy
   return(MPout)
 }
 
-CT_tune_int = function (par, MP_parname, MP, Hist_list, minfunc, parallel)
+#' @export
+CT_tune_int = function (par, MP_parname, MP, Hist_list, minfunc, parallel, silent=T)
 {
-  assign("MPtest", get(MP))
+  assign('MPtest', get(MP))
+  classy=class(MPtest)
   formals(MPtest)[[MP_parname]] = par
   cat(paste0(MP_parname, " = ", round(par, 6), " \n"))
-  class(MPtest) = "MP"
+  class(MPtest) = classy
+  assign('MPtest', get(MP),envir = .GlobalEnv)
+
+
   if (!parallel) {
-    MSE_list = lapply(Hist_list, function(X) Project(X, MPs = "MPtest", silent=TRUE))
-  }
-  else {
+    MSE_list = lapply(Hist_list, function(X) Project(X, MPs = "MPtest", silent=silent))
+  } else {
     sfExport("MPtest")
-    MSE_list = snowfall::sfLapply(Hist_list, function(X)Project(X, MPs = "MPtest", silent=TRUE))
+    MSE_list = snowfall::sfLapply(Hist_list, function(X)Project(X, MPs = "MPtest", silent=silent))
   }
   minfunc(MSE_list)
 }
